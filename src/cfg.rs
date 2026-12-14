@@ -141,7 +141,7 @@ mod tests {
             ReadymadeConfig::from_toml_str(
                 r#"
                 [distro]
-                name = "Ultramarine Linux"
+                name = "Ultramarine"
 
                 [install]
                 allowed_installtypes = ["chromebookinstall"]
@@ -188,7 +188,7 @@ mod tests {
             ReadymadeConfig {
                 no_langpage: false,
                 distro: Distro {
-                    name: "Ultramarine Linux".into(),
+                    name: "Ultramarine".into(),
                     icon: "fedora-logo-icon".into(),
                     bios_support: false,
                 },

@@ -2,7 +2,7 @@
 allowed_installtypes = ["wholedisk", "custom"]
 
 [distro]
-name = "Ultramarine Linux"
+name = "Ultramarine"
 bios_support = true
 
 [[bento]]
@@ -47,7 +47,7 @@ module = "PrepareFedora"
 
 [[postinstall]]
 module = "EfiStub"
-distro_name = "Ultramarine Linux"
+distro_name = "Ultramarine"
 
 [[postinstall]]
 module = "InitialSetup"

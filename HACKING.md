@@ -142,7 +142,7 @@ Example configuration file:
 
 ```toml
 [distro]
-name = "Ultramarine Linux"
+name = "Ultramarine"
 icon = "fedora-logo-icon" # optional
 bios_support = true # false by default
 

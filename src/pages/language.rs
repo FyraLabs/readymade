@@ -185,7 +185,7 @@ fn set_lang(lang: &LanguageRow) {
         loader
             .load_languages(&crate::Localizations, &locales)
             .expect("fail to load languages");
-        tracing::debug!(lang=?loader.current_languages(), welcome=loader.get_args_concrete("page-welcome", std::iter::once(("distro", "Ultramarine Linux".into())).collect()), "new loader");
+        tracing::debug!(lang=?loader.current_languages(), welcome=loader.get_args_concrete("page-welcome", std::iter::once(("distro", "Ultramarine".into())).collect()), "new loader");
         *crate::LL.write() = loader;
         crate::APPLICATION_STATE.write().lang = Some(locale_without_codeset.to_owned());
     }

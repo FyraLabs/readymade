@@ -24,15 +24,15 @@ Recommends:     readymade-config
 %description
 Readymade is a Linux distribution installer built on top of systemd-repart and bootc.
 
-It was created as a replacement for Red Hat's Anaconda installer for Ultramarine Linux, after many complaints about the poor UX of Anaconda and the lack of working alternative installers for RPM-based distributions.
+It was created as a replacement for Red Hat's Anaconda installer for Ultramarine, after many complaints about the poor UX of Anaconda and the lack of working alternative installers for RPM-based distributions.
 
 %package config-ultramarine
-Summary:        Readymade Configuration for Ultramarine Linux
+Summary:        Readymade Configuration for Ultramarine
 Requires:       readymade
 Provides:       readymade-config
 
 %description config-ultramarine
-This package contains the configuration files for Readymade to install Ultramarine Linux.
+This package contains the configuration files for Readymade to install Ultramarine.
 
 %prep
 %git_clone %url %gitcommit
