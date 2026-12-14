@@ -23,7 +23,7 @@ pub enum FsTableError {
 type Result<T> = std::result::Result<T, FsTableError>;
 
 /// The order in which the filesystems should be checked.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FsckOrder {
     /// Never check the filesystem automatically.
@@ -68,7 +68,7 @@ impl TryFrom<&str> for FsckOrder {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FsEntry {
     /// The device spec for mounting the filesystem.
     ///
@@ -80,8 +80,6 @@ pub struct FsEntry {
     /// - `/dev/sda1`
     /// - `LABEL=ROOT`
     /// - `UUID=1234-5678`
-    /// - `PARTUUID=1234-5678`
-    /// - `PARTLABEL=ROOT`
     /// - `PARTUUID=1234-5678`
     /// - `PARTLABEL=ROOT`
     pub device_spec: String,
@@ -129,44 +127,77 @@ pub struct FsEntry {
     pub pass: FsckOrder,
 }
 
+// same set libmount and the kernel (in /proc/mounts) escape
+const ESCAPED_CHARS: [char; 4] = [' ', '\t', '\n', '\\'];
+
+#[must_use]
+pub fn escape_field(field: &str) -> String {
+    use std::fmt::Write;
+
+    let mut out = String::with_capacity(field.len());
+    for c in field.chars() {
+        if ESCAPED_CHARS.contains(&c) {
+            write!(out, "\\{:03o}", u32::from(c)).unwrap();
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[must_use]
+pub fn unescape_field(field: &str) -> String {
+    let mut out = String::with_capacity(field.len());
+    let mut rest = field;
+    while let Some(i) = rest.find('\\') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let escaped = rest
+            .get(1..4)
+            .filter(|digits| digits.bytes().all(|b| (b'0'..=b'7').contains(&b)))
+            .and_then(|digits| u8::from_str_radix(digits, 8).ok());
+        if let Some(byte) = escaped {
+            out.push(char::from(byte));
+            rest = &rest[4..];
+        } else {
+            out.push('\\');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 impl FsEntry {
     /// Parse a `FsEntry` from a line in the fstab file.
     ///
     /// # Errors
     ///
-    /// Returns [`FsTableError::InvalidEntry`] if the line has fewer than 6 fields or the dump
+    /// Returns [`FsTableError::InvalidEntry`] if the line does not have 4 to 6 fields or the dump
     /// frequency is not a valid number, or an error if the fsck pass is invalid.
     pub fn from_line_str(line: &str) -> std::result::Result<Self, FsTableError> {
         // split by whitespace
         let parts: Vec<&str> = line.split_whitespace().collect();
 
-        let &[
-            device_spec,
-            mountpoint,
-            fs_type,
-            options,
-            dump_freq,
-            pass,
-            ..,
-        ] = parts.as_slice()
+        let (&[device_spec, mountpoint, fs_type, options], rest) =
+            parts.split_at(4.min(parts.len()))
         else {
             return Err(FsTableError::InvalidEntry(line.to_owned()));
         };
-
-        let device_spec = device_spec.to_owned();
-
-        let mountpoint = if mountpoint == "none" {
-            None
-        } else {
-            Some(mountpoint.to_owned())
+        let (dump_freq, pass) = match *rest {
+            [] => ("0", "0"),
+            [dump_freq] => (dump_freq, "0"),
+            [dump_freq, pass] => (dump_freq, pass),
+            _ => return Err(FsTableError::InvalidEntry(line.to_owned())),
         };
 
-        let fs_type = fs_type.to_owned();
+        let device_spec = unescape_field(device_spec);
 
-        let options = options
-            .split(',')
-            .map(std::borrow::ToOwned::to_owned)
-            .collect();
+        let mountpoint = (mountpoint != "none").then(|| unescape_field(mountpoint));
+
+        let fs_type = unescape_field(fs_type);
+
+        let options = options.split(',').map(unescape_field).collect();
 
         let dump_freq = dump_freq
             .parse::<u8>()
@@ -183,25 +214,33 @@ impl FsEntry {
         })
     }
 
+    fn is_block_device(&self) -> bool {
+        self.device_spec.starts_with("/dev/")
+    }
+
     /// Serialize the `FsEntry` into a string that can be written to the fstab file.
     #[must_use]
     pub fn to_line_str(&self) -> String {
-        let mountpoint = self.mountpoint.as_deref().unwrap_or("none");
+        let mountpoint = self
+            .mountpoint
+            .as_deref()
+            .map_or_else(|| "none".to_owned(), escape_field);
         let options = if self.options.is_empty() {
             "defaults".to_owned()
         } else {
-            self.options.join(",")
+            self.options
+                .iter()
+                .map(|o| escape_field(o))
+                .collect::<Vec<_>>()
+                .join(",")
         };
-        let pass = self.pass.clone() as u8;
 
         format!(
             "{device_spec}\t{mountpoint}\t{fs_type}\t{options}\t{dump_freq}\t{pass}",
-            device_spec = self.device_spec,
-            mountpoint = mountpoint,
-            fs_type = self.fs_type,
-            options = options,
-            pass = pass,
+            device_spec = escape_field(&self.device_spec),
+            fs_type = escape_field(&self.fs_type),
             dump_freq = self.dump_freq,
+            pass = self.pass as u8,
         )
     }
 }
@@ -220,7 +259,7 @@ impl std::fmt::Display for FsEntry {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FsTable {
     pub entries: Vec<FsEntry>,
 }
@@ -231,6 +270,8 @@ impl FromStr for FsTable {
     fn from_str(table: &str) -> Result<Self> {
         let entries = table
             .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
             .map(FsEntry::from_line_str)
             .collect::<Result<Vec<FsEntry>>>()?;
 
@@ -240,21 +281,12 @@ impl FromStr for FsTable {
 
 impl std::fmt::Display for FsTable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.entries
-            .iter()
-            .map(FsEntry::to_line_str)
-            .collect::<Vec<_>>()
-            .join("\n")
-            .as_str()
-            .fmt(f)
+        for entry in &self.entries {
+            writeln!(f, "{entry}")?;
+        }
+        Ok(())
     }
 }
-
-// impl ToString for FsTable {
-//     fn to_string(&self) -> String {
-//         self.to_string()
-//     }
-// }
 
 impl TryFrom<&str> for FsTable {
     type Error = FsTableError;
@@ -270,9 +302,7 @@ impl TryFrom<&str> for FsTable {
 ///
 /// Returns an error if `/etc/mtab` cannot be read or contains an invalid entry.
 pub fn read_mtab() -> Result<FsTable> {
-    let mtab = std::fs::read_to_string("/etc/mtab")
-        .map_err(|e| FsTableError::InvalidEntry(e.to_string()))?;
-    FsTable::from_str(&mtab)
+    FsTable::from_str(&std::fs::read_to_string("/etc/mtab")?)
 }
 
 /// Read and parse `/etc/fstab`.
@@ -281,9 +311,7 @@ pub fn read_mtab() -> Result<FsTable> {
 ///
 /// Returns an error if `/etc/fstab` cannot be read or contains an invalid entry.
 pub fn read_fstab() -> Result<FsTable> {
-    let fstab = std::fs::read_to_string("/etc/fstab")
-        .map_err(|e| FsTableError::InvalidEntry(e.to_string()))?;
-    FsTable::from_str(&fstab)
+    FsTable::from_str(&std::fs::read_to_string("/etc/fstab")?)
 }
 
 /// Generate a new fstab from mtab, using a chroot prefix to generate the new fstab.
@@ -293,10 +321,10 @@ pub fn read_fstab() -> Result<FsTable> {
 ///
 /// # Example
 ///
-/// ```rust
-/// let fstab = generate_fstab("/mnt/custom").unwrap();
+/// ```rust,no_run
+/// let fstab = filesystem_table::generate_fstab("/mnt/custom").unwrap();
 ///
-/// println!("{}", fstab.to_string());
+/// print!("{fstab}");
 /// ```
 ///
 /// This will generate a new fstab for the `/mnt/custom` chroot.
@@ -305,43 +333,49 @@ pub fn read_fstab() -> Result<FsTable> {
 ///
 /// Returns an error if `/etc/mtab` cannot be read or parsed, block devices cannot be listed,
 /// or a mounted device under `prefix` has no UUID.
-///
-/// # Panics
-///
-/// Does not panic in practice: entries are filtered to those with a mountpoint under `prefix`
-/// before the prefix is stripped.
 pub fn generate_fstab(prefix: &str) -> Result<FsTable> {
-    let mtab = read_mtab()?;
+    fstab_from_mtab(read_mtab()?, &lsblk::BlockDevice::list()?, prefix)
+}
 
+fn strip_mount_prefix(path: &str, prefix: &str) -> Option<String> {
+    match path.strip_prefix(prefix)? {
+        "" => Some("/".to_owned()),
+        rest if rest.starts_with('/') || prefix.is_empty() => Some(rest.to_owned()),
+        // so `/mnt/custom` doesn't match `/mnt/customer`
+        _ => None,
+    }
+}
+
+fn fstab_from_mtab(
+    mtab: FsTable,
+    block_list: &[lsblk::BlockDevice],
+    prefix: &str,
+) -> Result<FsTable> {
     // if prefix ends with /, strip it
     //
     // This solves some common cases where the prefix contains a trailing slash,
     // causing only the subdirectories to be matched.
     let prefix = prefix.trim_end_matches('/');
 
-    let block_list = lsblk::BlockDevice::list()?;
-
-    // filter by prefix
     let entries = (mtab.entries.into_iter())
-        .filter(|entry| (entry.mountpoint.as_ref()).is_some_and(|mp| mp.starts_with(prefix)))
+        .filter_map(|mut entry| {
+            let mountpoint = strip_mount_prefix(entry.mountpoint.as_deref()?, prefix)?;
+            entry.mountpoint = Some(mountpoint);
+            Some(entry)
+        })
+        .filter(FsEntry::is_block_device)
         .map(|mut entry| -> Result<FsEntry> {
-            entry.mountpoint = Some(
-                match entry.mountpoint.unwrap().strip_prefix(prefix).unwrap() {
-                    "" => "/",
-                    path => path,
-                }
-                .to_owned(),
-            );
-
-            let device_spec_og = entry.device_spec.clone();
-
+            let device = std::path::Path::new(&entry.device_spec);
+            // mtab may list e.g. `/dev/mapper/foo`, which lsblk resolves to `/dev/dm-0`
+            let canonical = std::fs::canonicalize(device).ok();
             let uuid = block_list
                 .iter()
-                .find(|dev| dev.fullname == device_spec_og)
+                .find(|dev| dev.fullname == device || Some(&dev.fullname) == canonical.as_ref())
                 .and_then(|dev| dev.uuid.as_ref())
                 .ok_or_else(|| {
                     FsTableError::InvalidEntry(format!(
-                        "Could not find UUID for device: {device_spec_og}"
+                        "Could not find UUID for device: {}",
+                        entry.device_spec
                     ))
                 })?;
             entry.device_spec = format!("UUID={uuid}");
@@ -366,7 +400,7 @@ mod tests {
         assert_eq!(entry.fs_type, "ext4");
         assert_eq!(entry.options, vec!["rw", "relatime"]);
         assert_eq!(entry.dump_freq, 0);
-        assert_eq!(entry.pass as u8, 1);
+        assert_eq!(entry.pass, FsckOrder::Boot);
     }
 
     #[test]
@@ -403,7 +437,88 @@ mod tests {
         assert_eq!(second.device_spec, "/dev/sda2");
 
         let serialized = fstab.to_string();
-        assert_eq!(serialized, table);
+        assert_eq!(serialized, format!("{table}\n"));
+    }
+
+    #[test]
+    fn test_fstab_table_comments_and_optional_fields() {
+        let table = "# /etc/fstab\n\n  # Created by anaconda\nUUID=abcd / btrfs subvol=root 0 0\n\
+                     UUID=ef01 /boot ext4 defaults\n";
+        let fstab = FsTable::from_str(table).unwrap();
+        let [root, boot] = fstab.entries.as_slice() else {
+            panic!("expected 2 entries, got {fstab:#?}");
+        };
+        assert_eq!(root.mountpoint.as_deref(), Some("/"));
+        assert_eq!(boot.dump_freq, 0);
+        assert_eq!(boot.pass, FsckOrder::NoCheck);
+
+        FsTable::from_str("UUID=abcd / btrfs").unwrap_err();
+        FsTable::from_str("UUID=abcd / btrfs defaults 0 0 extra").unwrap_err();
+    }
+
+    #[test]
+    fn test_escaping() {
+        let entry = FsEntry {
+            device_spec: "LABEL=My Disk".to_owned(),
+            mountpoint: Some("/mnt/my files\\x".to_owned()),
+            fs_type: "ext4".to_owned(),
+            options: vec!["defaults".to_owned()],
+            dump_freq: 0,
+            pass: FsckOrder::PostBoot,
+        };
+        let line = entry.to_line_str();
+        assert_eq!(
+            line,
+            "LABEL=My\\040Disk\t/mnt/my\\040files\\134x\text4\tdefaults\t0\t2"
+        );
+        assert_eq!(FsEntry::from_line_str(&line).unwrap(), entry);
+
+        assert_eq!(unescape_field("a\\011b\\012c"), "a\tb\nc");
+        assert_eq!(unescape_field("a\\9b\\"), "a\\9b\\");
+    }
+
+    fn block_device(fullname: &str, uuid: &str) -> lsblk::BlockDevice {
+        lsblk::BlockDevice {
+            name: fullname.trim_start_matches("/dev/").to_owned(),
+            fullname: fullname.into(),
+            uuid: Some(uuid.to_owned()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_fstab_from_mtab() {
+        let mtab = FsTable::from_str(
+            "/dev/vda3 / btrfs rw,relatime 0 0
+proc /proc proc rw,nosuid 0 0
+/dev/vda3 /mnt/custom btrfs rw,subvol=/root 0 0
+/dev/vda3 /mnt/custom/home btrfs rw,subvol=/home 0 0
+/dev/vda2 /mnt/custom/boot ext4 rw,relatime 0 0
+proc /mnt/custom/proc proc rw 0 0
+tmpfs /mnt/custom/tmp tmpfs rw 0 0
+/dev/vda4 /mnt/customer ext4 rw 0 0
+/dev/vda5 /mnt/custom/my\\040data xfs rw 0 0
+",
+        )
+        .unwrap();
+        let block_list = [
+            block_device("/dev/vda2", "2222"),
+            block_device("/dev/vda3", "3333"),
+            block_device("/dev/vda4", "4444"),
+            block_device("/dev/vda5", "5555"),
+        ];
+
+        let fstab = fstab_from_mtab(mtab.clone(), &block_list, "/mnt/custom/").unwrap();
+        assert_eq!(
+            fstab.to_string(),
+            "UUID=3333\t/\tbtrfs\trw,subvol=/root\t0\t0
+UUID=3333\t/home\tbtrfs\trw,subvol=/home\t0\t0
+UUID=2222\t/boot\text4\trw,relatime\t0\t0
+UUID=5555\t/my\\040data\txfs\trw\t0\t0
+"
+        );
+
+        fstab_from_mtab(mtab, &block_list[..1], "/mnt/custom").unwrap_err();
     }
 
     #[test]
@@ -411,17 +526,17 @@ mod tests {
         let mtab = std::fs::read_to_string("/etc/mtab").unwrap();
 
         let table = FsTable::from_str(&mtab).unwrap();
-
-        println!("{:#?}", table.to_string());
+        assert_eq!(table.entries.len(), mtab.lines().count());
     }
 
     #[test]
+    #[ignore = "depends on filesystems being mounted under /mnt/custom on the host"]
     fn test_generate_fstab() {
         let fstab = generate_fstab("/mnt/custom").unwrap();
 
-        println!("{fstab}");
+        print!("{fstab}");
 
-        // check if theres newlines
-        assert!(fstab.to_string().contains('\n'));
+        assert!(!fstab.entries.is_empty());
+        assert!(fstab.to_string().ends_with('\n'));
     }
 }

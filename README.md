@@ -2,7 +2,7 @@
 
 Install ready-made distribution images!
 
-It is created as a replacement to Red Hat's [Anaconda](https://github.com/rhinstaller/anaconda) installer for Ultramarine Linux and tauOS after many complaints about the poor UX design of Anaconda, and the lack of working alternative installers for RPM-based distributions.
+It is created as a replacement to Red Hat's [Anaconda](https://github.com/rhinstaller/anaconda) installer for Ultramarine and tauOS after many complaints about the poor UX design of Anaconda, and the lack of working alternative installers for RPM-based distributions.
 
 Right now this is a work in progress, and Readymade will simply be a frontend for [systemd-repart](https://www.freedesktop.org/software/systemd/man/249/systemd-repart.html).
 
@@ -20,7 +20,7 @@ As the convention of making up codenames for system components after J-Pop refer
 
 `GPL-3.0-or-later`
 
-    Copyright © 2024~2025  Fyra Labs & Ultramarine Linux Contributors
+    Copyright © 2024~2025  Fyra Labs & Ultramarine Contributors
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by

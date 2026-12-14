@@ -2,7 +2,7 @@
 allowed_installtypes = ["wholedisk", "custom"]
 
 [distro]
-name = "Ultramarine Linux"
+name = "Ultramarine"
 bios_support = true
 
 [[bento]]
@@ -26,6 +26,10 @@ icon = "applications-development-symbolic"
 [[postinstall]]
 module = "Fstab"
 
+# must run before ReinstallKernel regenerates the initramfs
+[[postinstall]]
+module = "CryptSetup"
+
 [[postinstall]]
 module = "CleanupBoot"
 
@@ -43,14 +47,14 @@ module = "PrepareFedora"
 
 [[postinstall]]
 module = "EfiStub"
-distro_name = "Ultramarine Linux"
+distro_name = "Ultramarine"
 
 [[postinstall]]
 module = "InitialSetup"
 
 [[postinstall]]
 module = "Language"
-lang = "en"
+lang = "en_US"
 
 [[postinstall]]
 module = "Script"
