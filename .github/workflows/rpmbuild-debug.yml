@@ -19,8 +19,6 @@ jobs:
       - name: Install dependencies
         run: dnf builddep -y ci/readymade.spec && dnf in -y rpmdevtools
 
-      # %cargo_prep_online wipes CARGO_HOME and the build dir path changes with every commit,
-      # so point cargo at a stable target dir outside of rpmbuild's tree and cache that instead
       - name: Restore Cargo target cache
         id: cargo-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
