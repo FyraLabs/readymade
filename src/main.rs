@@ -285,7 +285,7 @@ fn main() -> Result<()> {
         let res = playbook
             .play(progress)
             .inspect_err(|e| _ = sentry_eyre::capture_report(e));
-        // the sender is dropped once play() returns, so this flushes the last messages and exits
+        // play() dropped the sender, so this just flushes the last messages
         if let Some(forwarder) = forwarder
             && forwarder.join().is_err()
         {
@@ -333,10 +333,7 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Apply `KEY=VALUE` arguments as environment variables.
-///
-/// `pkexec` scrubs the environment, so [`state::install_using_subprocess`] forwards the
-/// variables we care about as arguments instead.
+// pkexec scrubs the environment, so install_using_subprocess passes these as KEY=VALUE args
 fn apply_env_args() {
     const PREFIXES: &[&str] = &["READYMADE_", "REPART_", "NO_COLOR", "RUST_BACKTRACE"];
     for arg in std::env::args().skip(1) {

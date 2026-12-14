@@ -30,7 +30,7 @@ impl Bootc {
             (cryptdata.iter())
                 .flat_map(|data| data.cmdline_opts.iter().flat_map(|opt| ["--karg", opt])),
             (self.target_imgref.iter()).flat_map(|a| ["--target-imgref", a]),
-            // graphical boot splash, matching what the GRUB postinstall step sets for copy installs
+            // same splash kargs the GRUB2 postinstall step sets for copy installs
             ["--karg=rhgb", "--karg=quiet", "--karg=splash"],
             self.kargs.iter().flat_map(|e| ["--karg", e]),
             self.enforce_sigpolicy.then_some("--enforce-container-sigpolicy"),
@@ -41,10 +41,7 @@ impl Bootc {
         Ok(())
     }
 
-    /// Clean up any file that is not on the bootc whitelist from a bootc-installed filesystem.
-    ///
-    /// This is best-effort: failures are logged and skipped.
-    fn bootc_cleanup(mountpoint: &Path) -> Result<()> {
+    fn remove_non_bootc_files(mountpoint: &Path) -> Result<()> {
         for f in std::fs::read_dir(mountpoint)? {
             let f = f?;
             if let b"boot" | b"ostree" | b"efi" | b".bootc-aleph.json" =
@@ -65,7 +62,6 @@ impl Bootc {
         Ok(())
     }
 
-    /// Mount `mounts` under a temporary directory, run `f` on it, then unmount everything again.
     fn with_mounted<T>(
         playbook: &crate::playbook::Playbook,
         mounts: &Mounts,
@@ -94,6 +90,6 @@ impl FileSystemProvisionerModule for Bootc {
     }
 
     fn cleanup(&self, playbook: &crate::playbook::Playbook, mounts: &Mounts) -> Result<()> {
-        Self::with_mounted(playbook, mounts, Self::bootc_cleanup)
+        Self::with_mounted(playbook, mounts, Self::remove_non_bootc_files)
     }
 }

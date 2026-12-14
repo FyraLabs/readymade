@@ -336,8 +336,6 @@ pub fn copy_dir_uutils<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> color_
     Ok(())
 }
 
-/// Get the `/sys/dev/block/MAJ:MIN` directory of a block device. Symlinks such as
-/// `/dev/disk/by-uuid/…` or `/dev/mapper/…` are followed.
 fn sysfs_block_path(dev: &Path) -> color_eyre::Result<PathBuf> {
     let metadata =
         std::fs::metadata(dev).wrap_err_with(|| format!("cannot stat {}", dev.display()))?;
@@ -423,17 +421,12 @@ pub fn get_whole_disk(partition_path: &Path) -> color_eyre::Result<String> {
     Ok(format!("/dev/{}", disk.to_string_lossy()))
 }
 
-/// A temporary directory to mount filesystems under.
-///
-/// Unlike [`tempfile::TempDir`], dropping this never deletes files: only empty directories on the
-/// same filesystem as the directory itself are removed. If something under it is still mounted
-/// (e.g. because unmounting failed), the mounted filesystem is left untouched.
+// not a TempDir bc dropping that after a failed unmount would wipe the target disk.
+// this only ever removes empty dirs
 #[derive(Debug)]
 pub struct MountRoot(PathBuf);
 
 impl MountRoot {
-    /// Create a new empty temporary directory.
-    ///
     /// # Errors
     ///
     /// Returns an error if the directory cannot be created.
@@ -456,8 +449,7 @@ impl Drop for MountRoot {
     fn drop(&mut self) {
         fn remove_empty_dirs(dir: &Path, dev: u64) {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                // DirEntry::metadata() doesn't follow symlinks; mountpoints report the mounted
-                // filesystem's device, so they are skipped here.
+                // mountpoints have a different dev, so this never descends into a mounted fs
                 if entry.metadata().is_ok_and(|m| m.is_dir() && m.dev() == dev) {
                     remove_empty_dirs(&entry.path(), dev);
                 }
@@ -550,11 +542,8 @@ mod tests {
     }
 }
 
-/// A directory to copy the new system from, mounted for as long as this lives if it had to be.
-///
-/// Copy sources can be a directory, or an image file or block device (such as the live ISO's
-/// `/dev/mapper/live-base`) that has to be mounted first. That needs root, so it happens here in
-/// the playbook rather than in the frontend.
+// images and block devices (like the live ISO's live-base) need root to mount, so the playbook
+// does it instead of the frontend
 #[derive(Debug)]
 pub struct CopySource {
     path: PathBuf,
@@ -562,8 +551,6 @@ pub struct CopySource {
 }
 
 impl CopySource {
-    /// Use `source` as-is if it is a directory, otherwise mount it read-only.
-    ///
     /// # Errors
     ///
     /// Returns an error if `source` doesn't exist, isn't a directory, file or block device, or

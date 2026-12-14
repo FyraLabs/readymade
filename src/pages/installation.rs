@@ -331,7 +331,6 @@ impl Component for InstallationPage {
             InstallationPageCommandMsg::FinishInstallation(Err(e))
                 if e.is::<state::AuthCancelled>() =>
             {
-                // nothing happened to the disk, let them try again
                 tracing::info!("Authentication cancelled, going back to confirmation");
                 sender
                     .output(InstallationPageOutput::Navigate(NavigationAction::GoTo(

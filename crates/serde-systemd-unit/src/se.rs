@@ -1,17 +1,11 @@
-//! Serializer for the systemd unit format.
-//!
-//! The top-level value must be a struct or map of sections. Each section must in turn be a struct
-//! or map of keys, whose values are scalars, `Option`s (skipped when `None`) or sequences of
-//! scalars (written out as repeated keys).
-
 use serde::{Serialize, ser};
 
 /// Serialize the given data structures back into a string, in systemd format.
 ///
 /// # Errors
 ///
-/// This function will return an error if the data structure does not have the shape described in
-/// the module docs, or a value contains a newline (which cannot be represented in this format).
+/// Returns an error if `value` isn't a struct or map of sections, each a struct or map of
+/// scalars, options or sequences of scalars, or if a value contains a newline.
 pub fn to_string<T: Serialize>(value: &T) -> Result<String, Err> {
     let mut output = String::new();
     value.serialize(UnitSerializer {
@@ -34,7 +28,6 @@ fn unsupported<T>(what: &str, level: &str) -> Result<T, Err> {
     Result::Err(Err(format!("{what} is not supported as a {level}")))
 }
 
-/// Implement the `serialize_*` methods of [`ser::Serializer`] that always fail.
 macro_rules! unsupported {
     ($level:literal: $($method:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {$(
         fn $method(self, $(_: $ty),*) -> Result<$ret, Self::Error> {
@@ -43,7 +36,6 @@ macro_rules! unsupported {
     )*};
 }
 
-/// Implement every scalar `serialize_*` method of [`ser::Serializer`] as unsupported.
 macro_rules! unsupported_scalars {
     ($level:literal) => {
         unsupported! { $level:
@@ -82,7 +74,6 @@ macro_rules! unsupported_scalars {
     };
 }
 
-/// Serializes the whole unit: a struct or map of sections.
 struct UnitSerializer<'a> {
     output: &'a mut String,
 }
@@ -191,7 +182,6 @@ impl ser::SerializeMap for SectionsSerializer<'_> {
     }
 }
 
-/// Serializes a section: a struct or map of keys. Returns `false` if the section is `None`.
 struct SectionSerializer<'a> {
     output: &'a mut String,
 }
@@ -300,7 +290,6 @@ impl ser::SerializeMap for KeysSerializer<'_> {
     }
 }
 
-/// Serialize a single scalar into a string.
 fn scalar<T: ?Sized + Serialize>(value: &T) -> Result<String, Err> {
     let mut values = vec![];
     value.serialize(ScalarSerializer {
@@ -311,12 +300,10 @@ fn scalar<T: ?Sized + Serialize>(value: &T) -> Result<String, Err> {
         .ok_or_else(|| Err("expected a value, got none".into()))
 }
 
-/// Serializes a value into zero (`None`), one (scalar) or more (sequence) strings.
 struct ValuesSerializer<'a> {
     values: &'a mut Vec<String>,
 }
 
-/// Serializes a scalar into a string, pushing it onto `values`.
 struct ScalarSerializer<'a> {
     values: &'a mut Vec<String>,
 }
@@ -331,7 +318,6 @@ impl ScalarSerializer<'_> {
     }
 }
 
-/// Implement the scalar `serialize_*` methods of [`ser::Serializer`] using [`ToString`].
 macro_rules! to_string_scalars {
     ($($method:ident($ty:ty);)*) => {$(
         fn $method(self, v: $ty) -> Result<(), Err> {
@@ -413,7 +399,6 @@ impl ser::Serializer for ScalarSerializer<'_> {
     }
 }
 
-/// Forward scalar `serialize_*` methods of [`ValuesSerializer`] to [`ScalarSerializer`].
 macro_rules! forward_scalars {
     ($($method:ident($($arg:ident: $ty:ty),*);)*) => {$(
         fn $method(self, $($arg: $ty),*) -> Result<(), Err> {

@@ -1,16 +1,5 @@
-//! Line-based parser for the systemd unit/INI format.
-//!
-//! This follows the semantics of systemd's own `config_parse()` (`src/shared/conf-parser.c`):
-//!
-//! - Lines are stripped of surrounding whitespace.
-//! - Lines starting with `#` or `;` (after leading whitespace) are comments, even in the middle of
-//!   a continued value.
-//! - A line ending with an unescaped `\` is continued on the next line; the backslash is replaced
-//!   with a space and the next line is appended verbatim.
-//! - Values are not unquoted or unescaped, as in systemd this is left to the individual settings.
-//! - Sections with the same name are merged, and repeated keys are kept in order.
-//!
-//! See also <https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html>.
+// this follows systemd's own config_parse() in src/shared/conf-parser.c
+// https://www.freedesktop.org/software/systemd/man/latest/systemd.syntax.html
 
 use std::collections::HashMap;
 
@@ -20,8 +9,7 @@ pub type Err = ParseError;
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 #[error("line {line}: {kind}")]
 pub struct ParseError {
-    /// 1-indexed line number the error occurred on.
-    pub line: usize,
+    pub line: usize, // 1-indexed
     pub kind: ParseErrorKind,
 }
 
@@ -40,7 +28,6 @@ pub enum ParseErrorKind {
 const COMMENTS: [char; 2] = ['#', ';'];
 const UTF8_BOM: char = '\u{feff}';
 
-/// Whether `line` ends in a backslash that is not itself escaped.
 fn ends_with_continuation(line: &str) -> bool {
     let mut escaped = false;
     for c in line.chars() {
@@ -160,7 +147,6 @@ mod tests {
 
     #[test]
     fn quotes_are_preserved() {
-        // systemd leaves unquoting to the individual settings
         let ini = parse_str("[section]\nTheFunny=\"this is str\"\nOther=\"a\" b\n").unwrap();
         assert_eq!(
             ini["section"],

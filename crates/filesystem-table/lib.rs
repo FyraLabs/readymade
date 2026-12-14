@@ -127,12 +127,9 @@ pub struct FsEntry {
     pub pass: FsckOrder,
 }
 
-/// Characters that have to be escaped in fstab fields, as octal escapes like `\040`.
-///
-/// This matches what libmount and the kernel (for `/proc/mounts`) escape.
+// same set libmount and the kernel (in /proc/mounts) escape
 const ESCAPED_CHARS: [char; 4] = [' ', '\t', '\n', '\\'];
 
-/// Escape a field for fstab, e.g. turning spaces into `\040`.
 #[must_use]
 pub fn escape_field(field: &str) -> String {
     use std::fmt::Write;
@@ -148,9 +145,6 @@ pub fn escape_field(field: &str) -> String {
     out
 }
 
-/// Undo [`escape_field`], turning octal escapes like `\040` back into characters.
-///
-/// Backslashes not followed by three octal digits are kept as-is.
 #[must_use]
 pub fn unescape_field(field: &str) -> String {
     let mut out = String::with_capacity(field.len());
@@ -176,9 +170,6 @@ pub fn unescape_field(field: &str) -> String {
 
 impl FsEntry {
     /// Parse a `FsEntry` from a line in the fstab file.
-    ///
-    /// As in `fstab(5)`, the dump frequency and fsck pass fields are optional and default to 0.
-    /// Escape sequences such as `\040` in the device spec and mountpoint are decoded.
     ///
     /// # Errors
     ///
@@ -223,8 +214,11 @@ impl FsEntry {
         })
     }
 
-    /// Serialize the `FsEntry` into a line (without a trailing newline) that can be written to
-    /// the fstab file. Whitespace and backslashes in fields are escaped, e.g. as `\040`.
+    fn is_block_device(&self) -> bool {
+        self.device_spec.starts_with("/dev/")
+    }
+
+    /// Serialize the `FsEntry` into a string that can be written to the fstab file.
     #[must_use]
     pub fn to_line_str(&self) -> String {
         let mountpoint = self
@@ -273,7 +267,6 @@ pub struct FsTable {
 impl FromStr for FsTable {
     type Err = FsTableError;
 
-    /// Parse a table, skipping blank lines and `#` comments.
     fn from_str(table: &str) -> Result<Self> {
         let entries = table
             .lines()
@@ -287,7 +280,6 @@ impl FromStr for FsTable {
 }
 
 impl std::fmt::Display for FsTable {
-    /// Write the table out, one newline-terminated line per entry, ready to be written to a file.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for entry in &self.entries {
             writeln!(f, "{entry}")?;
@@ -345,20 +337,15 @@ pub fn generate_fstab(prefix: &str) -> Result<FsTable> {
     fstab_from_mtab(read_mtab()?, &lsblk::BlockDevice::list()?, prefix)
 }
 
-/// Strip `prefix` from `path` if `path` is `prefix` itself or a path below it.
 fn strip_mount_prefix(path: &str, prefix: &str) -> Option<String> {
     match path.strip_prefix(prefix)? {
         "" => Some("/".to_owned()),
         rest if rest.starts_with('/') || prefix.is_empty() => Some(rest.to_owned()),
-        // e.g. `/mnt/customer` with prefix `/mnt/custom`
+        // so `/mnt/custom` doesn't match `/mnt/customer`
         _ => None,
     }
 }
 
-/// The logic behind [`generate_fstab`]: take the entries of `mtab` mounted under `prefix`, rebase
-/// their mountpoints onto `prefix` and refer to their devices by UUID.
-///
-/// Entries that aren't backed by a block device (e.g. `proc` or `tmpfs`) are skipped.
 fn fstab_from_mtab(
     mtab: FsTable,
     block_list: &[lsblk::BlockDevice],
@@ -376,7 +363,7 @@ fn fstab_from_mtab(
             entry.mountpoint = Some(mountpoint);
             Some(entry)
         })
-        .filter(|entry| entry.device_spec.starts_with("/dev/"))
+        .filter(FsEntry::is_block_device)
         .map(|mut entry| -> Result<FsEntry> {
             let device = std::path::Path::new(&entry.device_spec);
             // mtab may list e.g. `/dev/mapper/foo`, which lsblk resolves to `/dev/dm-0`
@@ -487,7 +474,6 @@ mod tests {
         assert_eq!(FsEntry::from_line_str(&line).unwrap(), entry);
 
         assert_eq!(unescape_field("a\\011b\\012c"), "a\tb\nc");
-        // not an octal escape
         assert_eq!(unescape_field("a\\9b\\"), "a\\9b\\");
     }
 
@@ -532,7 +518,6 @@ UUID=5555\t/my\\040data\txfs\trw\t0\t0
 "
         );
 
-        // a mounted block device we can't find a UUID for is an error
         fstab_from_mtab(mtab, &block_list[..1], "/mnt/custom").unwrap_err();
     }
 

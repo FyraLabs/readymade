@@ -42,11 +42,6 @@ pub struct Mount {
     gpt_type: OnceCell<gpt::partition_types::Type>,
 }
 
-/// Split fstab-style mount options into the flags understood by `mount(2)` and the
-/// filesystem-specific data string.
-///
-/// Options that only make sense in fstab (`defaults`, `nofail`, `x-*`, …) are dropped, since
-/// passing them as mount data makes the kernel reject the mount.
 #[must_use]
 pub fn split_mount_options(options: &str) -> (MountFlags, String) {
     let mut flags = MountFlags::empty();
@@ -63,6 +58,7 @@ pub fn split_mount_options(options: &str) -> (MountFlags, String) {
             "noexec" => flags |= MountFlags::NOEXEC,
             "sync" => flags |= MountFlags::SYNCHRONOUS,
             "dirsync" => flags |= MountFlags::DIRSYNC,
+            // fstab-only options, the kernel rejects the mount if these end up in the data string
             "defaults" | "rw" | "auto" | "noauto" | "nofail" | "user" | "nouser" | "users"
             | "owner" | "group" | "_netdev" | "async" | "atime" | "diratime" | "dev" | "suid"
             | "exec" => {}
@@ -92,10 +88,8 @@ impl Mount {
         }
     }
 
-    /// The path of this mount's target under `root`.
-    ///
-    /// `mountpoint` is absolute, and joining an absolute path onto `root` would discard `root`.
     fn target(&self, root: &Path) -> PathBuf {
+        // joining an absolute path replaces `root` entirely
         root.join(
             self.mountpoint
                 .strip_prefix("/")
@@ -103,9 +97,6 @@ impl Mount {
         )
     }
 
-    /// The device to mount: the partition itself, or its decrypted mapper device if the
-    /// partition is encrypted. Encrypted partitions are opened if they haven't been already.
-    ///
     /// # Errors
     ///
     /// Returns an error if the partition is encrypted and no passphrase was given, or it cannot
@@ -192,8 +183,6 @@ impl Mount {
         Ok(self.gpt_type.get_or_init(|| part_type).clone())
     }
 
-    /// Whether this mount's partition has the GPT type `t`. Errors are logged and treated as
-    /// a mismatch.
     fn has_gpt_type(&self, t: &partition_types::Type) -> bool {
         self.get_gpt_type()
             .inspect_err(|e| {
@@ -203,8 +192,6 @@ impl Mount {
     }
 }
 
-/// Unmount `mounts` from under `root` in reverse, attempting every target even if one fails.
-/// Errors are logged, and the first one is returned.
 fn umount_rev<'a>(
     mounts: impl DoubleEndedIterator<Item = &'a Mount>,
     root: &Path,
@@ -220,7 +207,6 @@ fn umount_rev<'a>(
     res
 }
 
-/// Opened LUKS devices, keyed by the encrypted partition, so they can be reused and closed later.
 // global cache, so we can clean up these devices later
 pub static MAPPER_CACHE: std::sync::LazyLock<parking_lot::RwLock<HashMap<String, PathBuf>>> =
     std::sync::LazyLock::new(Default::default);
@@ -244,9 +230,7 @@ pub fn cryptsetup_close(mapper: &Path) -> Result<(), color_eyre::eyre::Error> {
     Ok(())
 }
 
-/// Close every LUKS device opened by [`luks_decrypt`]. Failures are logged and skipped.
-///
-/// Everything mounted from the mapper devices must have been unmounted first.
+// everything mounted from the mapper devices has to be unmounted first, or closing them fails
 pub fn close_all_mappers() {
     for (node, mapper) in MAPPER_CACHE.write().drain() {
         tracing::debug!(?node, ?mapper, "Closing LUKS device");
@@ -264,9 +248,11 @@ pub fn close_all_mappers() {
 /// # Errors
 ///
 /// Returns an error if the key file cannot be written, or `cryptsetup open` fails.
-#[allow(clippy::significant_drop_tightening)] // the lock is held on purpose
+#[allow(
+    clippy::significant_drop_tightening,
+    reason = "holding the write lock throughout means the same node can't be opened twice"
+)]
 pub fn luks_decrypt(node: &str, passphrase: &str, label: &str) -> color_eyre::Result<PathBuf> {
-    // Hold the write lock throughout so the same node can't be opened twice
     let mut cache = MAPPER_CACHE.write();
     if let Some(path) = cache.get(node) {
         return Ok(path.clone());
@@ -342,15 +328,12 @@ impl Mounts {
 
     /// Mount all the targets in the specified order.
     ///
-    /// If a target fails to mount, the targets mounted before it are unmounted again.
-    ///
     /// # Errors
     ///
     /// Returns an error if any target fails to be created, decrypted or mounted.
     pub fn mount_all(&self, root: &Path, passphrase: Option<&str>) -> Result<()> {
         for (i, m) in self.0.iter().enumerate() {
             if let Err(e) = m.mount(root, passphrase) {
-                // errors are logged by umount_rev
                 _ = umount_rev(self.0.iter().take(i), root);
                 return Err(e);
             }
@@ -359,8 +342,6 @@ impl Mounts {
     }
 
     /// Unmount all the targets in reverse.
-    ///
-    /// Every target is attempted even if unmounting an earlier one fails.
     ///
     /// # Errors
     ///
@@ -373,8 +354,6 @@ impl Mounts {
     ///
     /// This is a convenience function for getting the ESP partition, which we can then use for creating
     /// the boot stub later on
-    ///
-    /// Partitions whose GPT type cannot be read are skipped.
     #[must_use]
     pub fn get_esp_partition(&self) -> std::option::Option<&Mount> {
         self.0
@@ -383,8 +362,6 @@ impl Mounts {
     }
 
     /// Get the XBOOTLDR partition if it exists
-    ///
-    /// Partitions whose GPT type cannot be read are skipped.
     #[must_use]
     pub fn get_xbootldr_partition(&self) -> std::option::Option<&Mount> {
         const XBOOTLDR: Uuid = uuid::uuid!("bc13c2ff-59e6-4262-a352-b275fd6f7172");
@@ -418,8 +395,6 @@ pub struct CryptData {
 }
 
 /// Check whether `node` is a LUKS device.
-///
-/// If `cryptsetup` cannot be run, this logs an error and returns `false`.
 #[must_use]
 pub fn is_luks(node: &Path) -> bool {
     Command::new("cryptsetup")
@@ -447,9 +422,6 @@ fn cryptsetup_luks_uuid(node: &Path) -> Result<String, color_eyre::eyre::Error> 
 /// Generate the crypttab and kernel cmdline options for the LUKS partitions in `mounts`, or
 /// `None` if there are none.
 ///
-/// Partitions mounted more than once (e.g. btrfs subvolumes) only get a single entry. The
-/// mapper name is the partition label, or `luks-<UUID>` if it has none.
-///
 /// # Errors
 ///
 /// Returns an error if a LUKS partition's UUID cannot be obtained.
@@ -460,6 +432,7 @@ pub fn generate_cryptdata(mounts: &Mounts) -> Result<Option<CryptData>, color_ey
     let mut is_tpm = false;
     let mut has_luks = false;
 
+    // btrfs subvolumes mount the same partition more than once
     let luks_partitions = (mounts.0.iter())
         .unique_by(|part| &part.partition)
         .filter(|part| is_luks(&part.partition));

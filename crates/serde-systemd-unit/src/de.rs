@@ -2,7 +2,6 @@ use serde::de::IntoDeserializer;
 
 use crate::Value;
 
-/// Implement `deserialize_*` methods that parse the string with [`str::parse`].
 macro_rules! parse_scalars {
     ($($method:ident => $visit:ident),* $(,)?) => {$(
         fn $method<V>(self, visitor: V) -> Result<V::Value, Self::Error>
@@ -117,7 +116,7 @@ impl<'de> serde::de::Deserializer<'de> for OptStringDeserializer<'_> {
     }
 }
 
-/// Parse a boolean the same way systemd's `parse_boolean()` does.
+// same values systemd's parse_boolean() accepts
 #[must_use]
 pub fn parse_bool(s: &str) -> Option<bool> {
     match s.to_ascii_lowercase().as_str() {
@@ -127,7 +126,6 @@ pub fn parse_bool(s: &str) -> Option<bool> {
     }
 }
 
-/// Forward `deserialize_*` methods expecting a single value to [`OptVecDeserializer::last`].
 macro_rules! forward_to_last {
     ($($method:ident)*) => {$(
         fn $method<V>(self, visitor: V) -> Result<V::Value, Self::Error>
@@ -209,8 +207,7 @@ impl<'de> serde::de::Deserializer<'de> for OptVecDeserializer<'_> {
 }
 
 impl OptVecDeserializer<'_> {
-    /// When a single value is expected but the key was repeated, the last assignment wins, like
-    /// it does for most systemd settings.
+    // the last assignment wins, like it does for most systemd settings
     fn last(&self) -> Result<OptStringDeserializer<'_>, serde::de::value::Error> {
         self.0
             .last()

@@ -84,7 +84,6 @@ pub struct SystemdIni {
 }
 
 impl std::fmt::Display for SystemdIni {
-    /// Write the sections and keys out in sorted order, so the output is deterministic.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (i, (section, keys)) in self.sections.iter().sorted_by_key(|(k, _)| *k).enumerate() {
             if i != 0 {
@@ -446,7 +445,6 @@ key3=value1
             off: bool,
             signed: i16,
             float: f64,
-            // repeated keys: the last assignment wins for single values, like in systemd
             repeated: u8,
             repeated_str: String,
         }

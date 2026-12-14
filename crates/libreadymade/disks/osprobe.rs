@@ -9,19 +9,14 @@ pub struct OSProbe {
 }
 
 impl OSProbe {
-    /// Parse a line of `os-prober` output, e.g.
-    /// `/dev/sda1@/efi/Microsoft/Boot/bootmgfw.efi:Windows Boot Manager:Windows:efi`.
-    ///
-    /// Returns `None` if the line is malformed.
     #[tracing::instrument]
     pub fn from_entry(entry: &str) -> Option<Self> {
-        // Minimum 4 parts: partition, pretty name, short name, boot type
         let mut parts = entry.split(':');
         let (Some(part), Some(os_name_pretty)) = (parts.next(), parts.next()) else {
             tracing::warn!(?entry, "Unexpected os-prober entry");
             return None;
         };
-        // EFI entries have the bootloader path appended to the partition
+        // EFI entries look like `/dev/sda1@/efi/Microsoft/Boot/bootmgfw.efi:Windows Boot Manager:Windows:efi`
         let part = part.split_once('@').map_or(part, |(part, _)| part);
 
         Some(Self {

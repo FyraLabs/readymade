@@ -11,9 +11,6 @@ use serde::{Deserialize, Serialize};
 
 use super::{Context, PostInstallModule};
 
-/// Run the distribution's postinstall scripts inside the installed system.
-///
-/// The [`Context`] is passed to each script as JSON on stdin.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Script;
 
@@ -49,7 +46,7 @@ impl PostInstallModule for Script {
                     scripts.push(f.path());
                 }
             }
-            // run in a predictable order, so scripts can be ordered by prefixing them with numbers
+            // sorted so scripts can be ordered with number prefixes
             scripts.sort();
             scripts
                 .iter()

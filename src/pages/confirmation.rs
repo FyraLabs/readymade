@@ -137,13 +137,12 @@ page!(Confirmation {
             set_label: &t!("prev"),
             add_css_class: "large-button",
             connect_clicked[sender] => move |_| {
-                // custom installs come here from the partitioning page, not the type page
-                let page = if APPLICATION_STATE.read().installation_type == Some(InstallationType::Custom) {
+                let previous_page = if APPLICATION_STATE.read().installation_type == Some(InstallationType::Custom) {
                     crate::Page::InstallCustom
                 } else {
                     crate::Page::InstallationType
                 };
-                sender.input(ConfirmationPageMsg::Navigate(NavigationAction::GoTo(page)));
+                sender.input(ConfirmationPageMsg::Navigate(NavigationAction::GoTo(previous_page)));
             },
         },
 

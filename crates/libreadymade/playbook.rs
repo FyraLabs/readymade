@@ -42,8 +42,6 @@ pub struct Playbook {
     pub postinstall: Vec<crate::backend::postinstall::Module>,
 }
 
-/// Exists outside the chroot while [`Playbook::inner_sys_setup`] runs, so it can tell whether it
-/// was accidentally called outside the chroot.
 const SETUP_LOCKFILE_PATH: &str = "/var/run/readymade-setup.lock";
 
 fn mounts_to_container(
@@ -98,11 +96,7 @@ thread_local! {
     static PROGRESS_SENDER: RefCell<Option<mpsc::Sender<PlaybookProgress>>> = const { RefCell::new(None) };
 }
 
-/// Report progress to the receiver passed to [`Playbook::play`].
-///
-/// Progress is informational only, so this never fails: if there is no receiver (e.g. outside
-/// [`Playbook::play`], or the receiver has hung up), the progress is just logged.
-#[doc(hidden)] // used by `stage!`
+#[doc(hidden)] // only pub for `stage!`
 pub fn report_progress(progress: PlaybookProgress) {
     PROGRESS_SENDER.with_borrow(|tx| {
         let Some(tx) = tx else {
@@ -137,7 +131,7 @@ impl Playbook {
         PROGRESS_SENDER.with(|tx| *tx.borrow_mut() = Some(progress));
         scopeguard::defer! {
             PROGRESS_SENDER.with(|tx| *tx.borrow_mut() = None);
-            // Everything has been unmounted by now, success or not
+            // everything's unmounted by now, success or not
             crate::backend::mounts::close_all_mappers();
         }
 
@@ -164,7 +158,7 @@ impl Playbook {
             }
         }
 
-        // Declared before the container, so it's dropped after everything has been unmounted
+        // declared before the container so it drops after everything's unmounted
         let root = crate::backend::util::fs::MountRoot::new()?;
         let mut container = mounts_to_container(root.path(), mounts, self.passphrase())?;
         // tiffin will run `nix::unistd::chdir("/")` when entering the container, so we can use `sysroot as above`

@@ -22,9 +22,6 @@ impl PostInstallModule for Fstab {
 
 /// Generate a /etc/fstab file from the DDI partition types
 ///
-/// The filesystem types are read from `/proc/mounts`, so `mounts` must be mounted relative to the
-/// current root (i.e. this should run inside the installed system's chroot).
-///
 /// # Errors
 ///
 /// Returns an error if `/proc/mounts` cannot be read or parsed, a partition is not mounted, or
@@ -57,6 +54,7 @@ pub fn generate_fstab(mounts: &Mounts) -> color_eyre::Result<String> {
 
     tracing::trace!(?partitions, "Sorted partitions");
 
+    // the mountpoints only line up with /proc/mounts when this runs inside the chroot
     let proc_mounts =
         std::fs::read_to_string("/proc/mounts").wrap_err("cannot open /proc/mounts")?;
     let mut fstypes = HashMap::new();
@@ -64,7 +62,6 @@ pub fn generate_fstab(mounts: &Mounts) -> color_eyre::Result<String> {
         let [_, mount, parttype, ..] = line.split(' ').collect::<Vec<_>>()[..] else {
             bail!("Unexpected line in /proc/mounts: {line:?}");
         };
-        // mount points with whitespace in them are octal-escaped, like in fstab
         fstypes.insert(filesystem_table::unescape_field(mount), parttype);
     }
 
@@ -80,6 +77,18 @@ pub fn generate_fstab(mounts: &Mounts) -> color_eyre::Result<String> {
     }
 
     Ok(fstab)
+}
+
+fn filesystem_device(mount: &Mount) -> color_eyre::Result<PathBuf> {
+    if !crate::backend::mounts::is_luks(&mount.partition) {
+        return Ok(mount.partition.clone());
+    }
+    tracing::trace!("Partition is encrypted");
+    crate::backend::mounts::MAPPER_CACHE
+        .read()
+        .get(&*mount.partition.to_string_lossy())
+        .cloned()
+        .ok_or_else(|| eyre!("{} has not been decrypted", mount.partition.display()))
 }
 
 /// Generate an FS Table entry for the partition,
@@ -104,18 +113,7 @@ pub fn fstab_entry(mount: &Mount, fstype: &str) -> color_eyre::Result<String> {
         mount.options.as_str()
     };
 
-    // fstab refers to the filesystem, which for LUKS partitions is on the decrypted mapper device
-    let device = if crate::backend::mounts::is_luks(&mount.partition) {
-        tracing::trace!("Partition is encrypted");
-        // The partition has been decrypted to mount it, so it's in the mapper cache
-        crate::backend::mounts::MAPPER_CACHE
-            .read()
-            .get(&*mount.partition.to_string_lossy())
-            .cloned()
-            .ok_or_else(|| eyre!("{} has not been decrypted", mount.partition.display()))?
-    } else {
-        mount.partition.clone()
-    };
+    let device = filesystem_device(mount)?;
     tracing::trace!(?device, "Getting UUID of filesystem");
     let uuid = lsblk::BlockDevice::from_path(&device)?
         .uuid

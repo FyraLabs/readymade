@@ -1,9 +1,7 @@
 use bytesize::ByteSize;
 use std::path::PathBuf;
 
-/// The output of `systemd-repart --json=…`.
-///
-/// See `context_dump_partitions()` in systemd's `src/repart/repart.c`.
+// matches context_dump_partitions() in systemd's src/repart/repart.c
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub struct Output {
@@ -21,11 +19,9 @@ impl Output {
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize, Clone)]
 pub struct OutputPartition {
-    /// Partition type identifier (e.g. `root-x86-64`), or the type UUID if it has no name
     #[serde(rename = "type")]
     pub part_type: String,
-    /// `-` if the partition has no label
-    label: String,
+    label: String, // repart prints `-` when there's no label
     uuid: uuid::Uuid,
     partno: u64,
     /// Path to repart config template
@@ -37,9 +33,8 @@ pub struct OutputPartition {
     raw_size: ByteSize,
     old_padding: ByteSize,
     raw_padding: ByteSize,
-    /// action systemd-repart did to this partition (`create`, `resize` or `unchanged`)
+    /// action systemd-repart did to this partition
     activity: String,
-    /// Only present if a partition uses Verity
     #[serde(default, skip_serializing_if = "Option::is_none")]
     roothash: Option<String>,
     #[serde(
@@ -53,7 +48,6 @@ pub struct OutputPartition {
 }
 
 impl OutputPartition {
-    /// The definition file this partition was created from
     #[must_use]
     pub fn file(&self) -> &std::path::Path {
         &self.file
@@ -91,8 +85,7 @@ mod tests {
     use super::*;
     const OUTPUT_EXAMPLE: &str = include_str!("test/repart-out.json");
 
-    /// Real output of `systemd-repart --json=pretty` (systemd 259) on a disk image
-    const OUTPUT_EXAMPLE_NUMERIC: &str = include_str!("test/repart-out-259.json");
+    const OUTPUT_EXAMPLE_SYSTEMD_259: &str = include_str!("test/repart-out-259.json");
 
     fn deserialize() -> Output {
         let output: Output = serde_json::from_str(OUTPUT_EXAMPLE).unwrap();
@@ -136,7 +129,7 @@ mod tests {
 
     #[test]
     fn test_deserialize_numeric() {
-        let output: Output = serde_json::from_str(OUTPUT_EXAMPLE_NUMERIC).unwrap();
+        let output: Output = serde_json::from_str(OUTPUT_EXAMPLE_SYSTEMD_259).unwrap();
         let [esp, root] = output.partitions.as_slice() else {
             panic!("expected 2 partitions, got {output:#?}");
         };

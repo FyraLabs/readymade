@@ -53,11 +53,6 @@ pub struct Repart {
     pub copy_source: Option<PathBuf>,
 }
 
-/// Copy the repart definitions in `src` to `dest`, so they can be modified without touching the
-/// originals.
-///
-/// If `encryption` is set, root partitions that don't specify `Encrypt=` themselves are set to
-/// be encrypted with the key file (and the TPM, if enabled).
 fn layer_configs(src: &Path, dest: &Path, encryption: Option<&EncryptionConfig>) -> Result<()> {
     for entry in
         std::fs::read_dir(src).wrap_err_with(|| format!("cannot read {}", src.display()))?
@@ -105,7 +100,7 @@ impl DiskProvisionerModule for Repart {
             .tempdir()?;
         layer_configs(&self.directory, cfgdir.path(), playbook.encryption.as_ref())?;
 
-        // NamedTempFile is created with 0600 permissions and deleted on drop
+        // NamedTempFile is 0600 and gets deleted on drop, so the key doesn't stick around
         let keyfile = (playbook.encryption.as_ref())
             .map(|e| -> Result<_> {
                 let mut f = tempfile::NamedTempFile::new()?;
@@ -138,8 +133,7 @@ impl DiskProvisionerModule for Repart {
                 encrypt,
                 ..
             } = config.partition;
-            // repart lists partitions in partition table order, which doesn't have to match the
-            // order of the definitions, so look them up by the definition they came from
+            // repart's output is in partition table order, not definition order
             let OutputPartition { node, .. } = (repart_out.partitions.iter())
                 .find(|p| p.file().file_name() == Some(std::ffi::OsStr::new(&file)))
                 .ok_or_else(|| eyre!("systemd-repart did not create a partition for {file}"))?;
@@ -150,7 +144,6 @@ impl DiskProvisionerModule for Repart {
                 EncryptOption::KeyFileTpm2 => Some(EncryptionOption::KeyFileTpm2),
             };
 
-            // MountPoint=PATH[:OPTIONS]
             for mount_point in mount_point.iter().filter(|m| !m.is_empty()) {
                 let (path, options) = mount_point.split_once(':').unwrap_or((mount_point, ""));
                 mounts.push(Mount::new(
@@ -215,7 +208,6 @@ fn systemd_repart(
     serde_json::from_slice(&repart_cmd.stdout).wrap_err("cannot parse systemd-repart output")
 }
 
-/// Run `systemd-repart` once, holding an exclusive lock on `blockdev` while it runs.
 fn run_systemd_repart(
     blockdev: &Path,
     cfgdir: &Path,
@@ -284,7 +276,6 @@ mod tests {
             configs["20-efi.conf"].partition.encrypt,
             EncryptOption::Off
         ));
-        // untouched files are copied verbatim
         assert_eq!(
             std::fs::read_to_string(dest.path().join("45-boot.conf")).unwrap(),
             std::fs::read_to_string(src.join("45-boot.conf")).unwrap()

@@ -3,7 +3,6 @@ use crate::backend::util::fs::exist_then_read_dir;
 use color_eyre::Result;
 use serde::{Deserialize, Serialize};
 
-/// Remove the kernels, initramfs images and BLS entries copied from the live system from `/boot`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CleanupBoot;
 

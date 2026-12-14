@@ -18,8 +18,6 @@ pub struct Disk {
 }
 
 /// Try and scan the system for disks and their installed OS
-///
-/// Returns no disks if block devices cannot be listed.
 pub fn detect_os() -> Vec<Disk> {
     let disks = match lsblk::BlockDevice::list() {
         Ok(disks) => disks,
@@ -32,8 +30,7 @@ pub fn detect_os() -> Vec<Disk> {
 
     tracing::debug!(?disks, "Found disks");
 
-    // disk name (e.g. `sda`) → name of the first OS found on one of its partitions
-    let mut osprobe: HashMap<String, String> = HashMap::new();
+    let mut os_name_by_disk: HashMap<String, String> = HashMap::new();
     for os in OSProbe::scan().unwrap_or_default() {
         let Some(disk) = (disks.iter())
             .find(|dev| dev.fullname == os.part)
@@ -42,16 +39,18 @@ pub fn detect_os() -> Vec<Disk> {
             tracing::debug!(?os, "Cannot find the disk of the partition os-prober found");
             continue;
         };
-        osprobe.entry(disk).or_insert(os.os_name_pretty);
+        os_name_by_disk.entry(disk).or_insert(os.os_name_pretty);
     }
 
     (disks.into_iter())
         .filter(|disk| is_valid_disk(live_device.as_deref(), disk))
-        .map(|disk| make_disk(&osprobe, disk))
+        .map(|disk| make_disk(&os_name_by_disk, disk))
         .collect()
 }
 
-fn make_disk(osprobe: &HashMap<String, String>, mut disk: lsblk::BlockDevice) -> Disk {
+fn make_disk(os_name_by_disk: &HashMap<String, String>, mut disk: lsblk::BlockDevice) -> Disk {
+    const SECTOR_SIZE: u64 = 512;
+
     let model =
         (disk.sysfs()).and_then(|p| std::fs::read_to_string(p.join("device").join("model")));
     let ret = Disk {
@@ -59,9 +58,10 @@ fn make_disk(osprobe: &HashMap<String, String>, mut disk: lsblk::BlockDevice) ->
             .filter(|s| !s.is_empty())
             .or_else(|| disk.label.take().or_else(|| disk.id.take()))
             .map_or_else(|| disk.name.clone(), |s| format!("{s} ({})", disk.name)),
-        os_name: osprobe.get(&disk.name).cloned(),
-        // capacity is in 512-byte sectors; is_valid_disk() ensures it can be read
-        size: bytesize::ByteSize::kib(disk.capacity().ok().flatten().unwrap_or_default() >> 1),
+        os_name: os_name_by_disk.get(&disk.name).cloned(),
+        size: bytesize::ByteSize::b(
+            disk.capacity().ok().flatten().unwrap_or_default() * SECTOR_SIZE,
+        ),
         devpath: disk.fullname,
     };
     tracing::debug!(?ret, "Found disk");

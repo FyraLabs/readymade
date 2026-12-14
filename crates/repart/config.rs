@@ -45,7 +45,6 @@ pub struct Partition {
     pub copy_blocks: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub format: Option<FileSystem>,
-    /// `source[:target[:options]]` entries, one per `CopyFiles=` line.
     #[serde(default)]
     pub copy_files: Vec<String>,
 
@@ -57,7 +56,6 @@ pub struct Partition {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compression_level: Option<String>,
 
-    // These are whitespace-separated and may be specified multiple times
     #[serde(default, deserialize_with = "whitespace_separated")]
     pub exclude_files: Vec<String>,
     #[serde(default, deserialize_with = "whitespace_separated")]
@@ -104,7 +102,6 @@ impl Partition {
     }
 }
 
-/// A systemd boolean, as parsed by `parse_boolean()`, or a native boolean.
 fn systemd_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -134,7 +131,6 @@ where
     deserializer.deserialize_any(Visitor)
 }
 
-/// A list of whitespace-separated values, which may also be split over multiple keys.
 fn whitespace_separated<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -167,9 +163,7 @@ where
     deserializer.deserialize_any(Visitor)
 }
 
-/// Sizes in the format systemd's `parse_size()` uses, where suffixes are powers of 1024.
-///
-/// [`bytesize`]'s own parser treats e.g. `16M` as 16 megabytes instead of 16 mebibytes.
+// bytesize's own parser reads `16M` as megabytes, but systemd's parse_size() means mebibytes
 mod size {
     use bytesize::ByteSize;
 
@@ -205,7 +199,6 @@ mod size {
         de.deserialize_any(Visitor)
     }
 
-    /// Parse a size like systemd's `parse_size()` with a base of 1024, e.g. `1G 512M` or `1.5K`.
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -292,9 +285,7 @@ pub enum PartTypeIdent {
     Unknown(String),
 }
 
-/// The architecture identifier systemd uses for the current target, as in `root-{arch}`.
-///
-/// See `architecture_table` in systemd's `src/basic/architecture.c`.
+// names come from architecture_table in systemd's src/basic/architecture.c
 #[must_use]
 pub const fn systemd_arch() -> &'static str {
     let little = cfg!(target_endian = "little");
@@ -613,7 +604,6 @@ FactoryReset=on
         let parsed: Config = serde_systemd_unit::from_str(&s).unwrap();
         let json = |c: &Config| serde_json::to_value(c).unwrap();
         assert_eq!(json(&parsed), json(&config));
-        // and through JSON, which is how configs are passed around
         let from_json: Config = serde_json::from_value(json(&config)).unwrap();
         assert_eq!(json(&from_json), json(&config));
     }

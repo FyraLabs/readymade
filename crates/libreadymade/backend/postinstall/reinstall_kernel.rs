@@ -13,8 +13,7 @@ impl PostInstallModule for ReinstallKernel {
     }
 
     fn run(&self, _context: &Context) -> Result<()> {
-        // Only directories with a kernel image are installed kernels; others may be left over
-        // from e.g. out-of-tree modules
+        // dirs without a vmlinuz can be leftovers, e.g. from out-of-tree modules
         let mut kernel_vers = vec![];
         for entry in std::fs::read_dir("/lib/modules")? {
             let entry = entry?;

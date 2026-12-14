@@ -1,10 +1,7 @@
 use super::{Context, PostInstallModule};
 use crate::{backend::mounts::generate_cryptdata, prelude::*};
 
-/// Write `/etc/crypttab` for the encrypted partitions of the installation.
-///
-/// This should run before the initramfs is regenerated (e.g. [`super::reinstall_kernel::ReinstallKernel`] or
-/// [`super::dracut::Dracut`]), so that it is included in the initramfs.
+// has to run before ReinstallKernel or Dracut so the crypttab makes it into the initramfs
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CryptSetup;
 

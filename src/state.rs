@@ -33,8 +33,7 @@ pub struct ApplicationState {
     pub encrypt: bool,
     pub encryption_key: Option<String>,
     pub tpm: bool,
-    /// glibc locale picked on the language page, without the codeset (e.g. `en_US`)
-    pub lang: Option<String>,
+    pub lang: Option<String>, // e.g. `en_US`, without the codeset
     pub installation_type: Option<InstallationType>,
 }
 
@@ -127,7 +126,7 @@ impl ApplicationState {
 
         let mut postinstall = config.postinstall.clone();
         if let Some(lang) = &self.lang {
-            // write the language picked on the language page, not the template's placeholder
+            // the template only has a placeholder language
             for module in &mut postinstall {
                 if let Module::Language(module) = module {
                     module.lang.clone_from(lang);
@@ -155,10 +154,7 @@ pub fn mount_from_custom_target(partition: &str, mountpoint: &str, options: &str
     )
 }
 
-/// Work out what to copy the new system from.
-///
-/// This runs unprivileged, so it only picks a path: if it's an image or block device (like the
-/// live ISO's `live-base`), the playbook mounts it once it's running as root.
+// this runs unprivileged, so the playbook mounts images and block devices later as root
 pub fn determine_copy_source() -> String {
     std::env::var("REPART_COPY_SOURCE").unwrap_or_else(|_| {
         if std::fs::metadata(ROOTFS_BASE).is_ok_and(|m| m.is_dir()) {
@@ -171,10 +167,8 @@ pub fn determine_copy_source() -> String {
     })
 }
 
-/// `pkexec` exits with this when the user dismissed the authentication dialog.
 const PKEXEC_DISMISSED: i32 = 126;
 
-/// The user closed the polkit authentication dialog, so the installation never started.
 #[derive(Debug)]
 pub struct AuthCancelled;
 
@@ -186,15 +180,12 @@ impl std::fmt::Display for AuthCancelled {
 
 impl std::error::Error for AuthCancelled {}
 
-/// If the child never connects, the ipc thread is stuck in `accept()`. Connecting and hanging up
-/// ourselves lets it finish. If the child did connect the server is gone and this just fails.
+// unblocks the ipc thread's accept() if the child never connected.
+// if it did connect, the server's already gone and this just fails
 fn hang_up(channel_id: String) {
     drop(IpcSender::<PlaybookProgress>::connect(channel_id));
 }
 
-/// Run `playbook` as root in a `pkexec`-ed copy of ourselves, calling `on_progress` (from another
-/// thread) for every progress message it reports.
-///
 /// # Errors
 /// - [`AuthCancelled`] if the user dismissed the polkit dialog
 /// - the subprocess failed or could not be started
@@ -205,7 +196,7 @@ where
     let exe = std::env::current_exe()?;
     let (server, channel_id) = IpcOneShotServer::<PlaybookProgress>::new()?;
     let ipc_thread = std::thread::spawn(move || {
-        // NOTE: accept() doesn't return until the first message has been received
+        // accept() hands back the first message too, so it has to be reported here
         let receiver = match server.accept() {
             Ok((receiver, first)) => {
                 on_progress(first);
@@ -304,7 +295,6 @@ mod tests {
         let th = std::thread::spawn(move || server.accept().map(|_| ()));
         hang_up(channel_id.clone());
         assert!(matches!(th.join().unwrap(), Err(IpcError::Disconnected)));
-        // the server is gone now, so this must not block or panic
         hang_up(channel_id);
     }
 }
