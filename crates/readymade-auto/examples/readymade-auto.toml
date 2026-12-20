@@ -1,0 +1,64 @@
+#:schema ./readymade-auto.schema.json
+version = 1
+require-host-match = true
+
+[install]
+system-type = "normal"
+image = "ghcr.io/ultramarine-linux/server:43"
+
+[target-disk]
+erase-existing-data = true
+match.model = "Samsung SSD 990*"
+
+[storage]
+filesystem = "btrfs"
+swap = "zram"
+
+[[data-disks]]
+erase-existing-data = true
+match.serial = "WD-WX*"
+filesystem = "xfs"
+mount = "/var/srv/data"
+
+[system]
+hostname = "edge-01"
+timezone = "America/Denver"
+
+[network]
+wifi-country = "US"
+
+[[network.wifi]]
+ssid = "fyra-edge"
+password = "hunter2hunter2"
+
+[[users]]
+name = "cypress"
+password-hash = "$y$j9T$examplesalt$examplehash"
+ssh-keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAexample cypress@laptop"]
+
+[server-oobe]
+show = "never"
+
+[apps]
+quadlet-files = ["quadlets/*.container"]
+
+[first-boot-script]
+path = "firstboot.sh"
+
+[notify-when-done]
+url = "https://deploy.example.com/hook"
+
+[[host]]
+match.mac = "00:11:22:33:44:55"
+system.hostname = "edge-kitchen"
+network.config = "static"
+network.static.address = "10.0.0.20/24"
+network.static.gateway = "10.0.0.1"
+network.static.dns = ["10.0.0.1"]
+
+[[host]]
+match.serial = "PF3*"
+system.hostname = "nas01"
+data-disks = [
+  { erase-existing-data = true, match.serial = "ST8000*", filesystem = "xfs", mount = "/var/srv/nas" },
+]
