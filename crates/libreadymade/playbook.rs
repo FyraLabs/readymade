@@ -105,7 +105,7 @@ impl Playbook {
     /// # Errors
     ///
     /// Returns an error if provisioning, system setup or cleanup fails.
-    pub fn play(&self, progress: mpsc::Sender<PlaybookProgress>) -> Result<()> {
+    pub fn play(&self, progress: mpsc::Sender<PlaybookProgress>) -> Result<Mounts> {
         PROGRESS_SENDER.with(|tx| *tx.borrow_mut() = Some(progress));
         // todo: maybe use a guard here
         let result = (|| {
@@ -119,7 +119,7 @@ impl Playbook {
             if let Some(filesystem_provisioner) = &self.filesystem_provisioner {
                 filesystem_provisioner.cleanup(self, &mounts)?;
             }
-            Ok(())
+            Ok(mounts)
         })();
         PROGRESS_SENDER.with(|tx| *tx.borrow_mut() = None);
         result

@@ -285,6 +285,7 @@ fn main() -> Result<()> {
         langs_th.join().expect("cannot join available_langs_th");
         return playbook
             .play(progress)
+            .map(drop)
             .inspect_err(|e| _ = sentry_eyre::capture_report(e));
     }
 

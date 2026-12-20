@@ -20,7 +20,7 @@ fn main() -> Result<()> {
     let (tx, rx) = mpsc::channel();
 
     thread::scope(|s| {
-        let playbook_handle = s.spawn(move || playbook.play(tx));
+        let playbook_handle = s.spawn(move || playbook.play(tx).map(drop));
 
         s.spawn(move || {
             while let Ok(progress) = rx.recv() {

@@ -1,0 +1,17 @@
+[Unit]
+Description=readymade-auto unattended install
+Documentation=https://github.com/FyraLabs/readymade
+ConditionKernelCommandLine=rd.live.image
+Wants=network-online.target
+After=network-online.target local-fs.target systemd-udevd.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/readymade-auto install
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,993 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "description": "A readymade-auto file.",
+  "type": "object",
+  "properties": {
+    "apps": {
+      "$ref": "#/$defs/Apps"
+    },
+    "data-disks": {
+      "description": "Extra disks to format and mount. Not touched by the OS install itself.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DataDisk"
+      }
+    },
+    "drivers": {
+      "$ref": "#/$defs/Drivers"
+    },
+    "first-boot-script": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FirstBootScript"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "host": {
+      "description": "Per-machine overrides. The first entry whose `match` fits this machine is\nmerged over the base config: tables merge, everything else (arrays included)\nis replaced. Any key can be overridden except `version`, `secrets`,\n`require-host-match` and `host`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Host"
+      }
+    },
+    "install": {
+      "description": "Install phase. Leave out for flashed images, where only first-boot settings apply.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Install"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "network": {
+      "$ref": "#/$defs/Network"
+    },
+    "notify-when-done": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NotifyWhenDone"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "require-host-match": {
+      "description": "Refuse to install if no `[[host]]` entry matches this machine.",
+      "type": "boolean",
+      "default": false
+    },
+    "root": {
+      "$ref": "#/$defs/Root"
+    },
+    "secrets": {
+      "description": "Optional file next to this one with secrets (password hashes, tokens).\nMerged into this file before host overrides are applied.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "server-oobe": {
+      "$ref": "#/$defs/ServerOobe"
+    },
+    "storage": {
+      "description": "How the OS disk is laid out.",
+      "$ref": "#/$defs/Storage"
+    },
+    "system": {
+      "$ref": "#/$defs/System"
+    },
+    "target-disk": {
+      "description": "Disk the OS is installed to. Required when `[install]` is set.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetDisk"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "users": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/User"
+      }
+    },
+    "version": {
+      "description": "Schema version of this file. Currently `1`.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "system"
+  ],
+  "$defs": {
+    "AfterInstall": {
+      "type": "string",
+      "enum": [
+        "reboot",
+        "power-off"
+      ]
+    },
+    "AnyValue": true,
+    "Apps": {
+      "type": "object",
+      "properties": {
+        "install-dashboard": {
+          "description": "Install the web management UI (pult).",
+          "type": "boolean",
+          "default": true
+        },
+        "quadlet-files": {
+          "description": "Quadlet files on the config partition, globs allowed.\nCopied to `/etc/containers/systemd/` and started on first boot.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "DataDisk": {
+      "type": "object",
+      "properties": {
+        "erase-existing-data": {
+          "description": "Must be `true`. The disk is fully erased.",
+          "type": "boolean"
+        },
+        "filesystem": {
+          "$ref": "#/$defs/Filesystem"
+        },
+        "match": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskMatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mount": {
+          "description": "Where to mount it, e.g. `/var/srv/data`.",
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "erase-existing-data",
+        "mount"
+      ]
+    },
+    "DiskMatch": {
+      "type": "object",
+      "properties": {
+        "if-several-match": {
+          "$ref": "#/$defs/IfSeveralMatch"
+        },
+        "max-size": {
+          "description": "Largest acceptable size, e.g. `4T`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "min-size": {
+          "description": "Smallest acceptable size, e.g. `500G`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "Disk model, glob allowed (`Samsung SSD 990*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "require": {
+          "$ref": "#/$defs/Require"
+        },
+        "serial": {
+          "description": "Disk serial, glob allowed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "udev": {
+          "description": "Raw udev properties, globs allowed. E.g. `udev.ID_WWN = \"0x5002*\"`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "DiskType": {
+      "type": "string",
+      "enum": [
+        "nvme",
+        "ssd",
+        "hdd",
+        "mmc"
+      ]
+    },
+    "Drivers": {
+      "type": "object",
+      "properties": {
+        "nvidia": {
+          "$ref": "#/$defs/NvidiaDriver"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EapMethod": {
+      "type": "string",
+      "enum": [
+        "peap",
+        "ttls",
+        "tls",
+        "pwd"
+      ]
+    },
+    "Encryption": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        },
+        {
+          "description": "Unlocks automatically with this machine's TPM.",
+          "type": "string",
+          "const": "tpm"
+        }
+      ]
+    },
+    "Enterprise": {
+      "description": "An 802.1X login. Cert and key paths are relative to the config, like `first-boot-script`.\nWithout `ca-cert` or `system-ca-certs`, the server's certificate isn't checked at all.",
+      "type": "object",
+      "properties": {
+        "anonymous-identity": {
+          "description": "Outer identity sent in the clear for `peap`/`ttls`, e.g. `anonymous@corp.example`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ca-cert": {
+          "description": "CA certificate (PEM or DER) to check the RADIUS server against.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "client-cert": {
+          "description": "Client certificate for `tls`. A `.p12`/`.pfx` bundle can also hold the key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "domain": {
+          "description": "Only accept a server cert for this domain or a subdomain of it. Needs a CA.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "identity": {
+          "description": "Username, e.g. `alice@corp.example`. For `tls`, the name in the client cert.",
+          "type": "string"
+        },
+        "inner": {
+          "description": "Inner authentication for `peap` (default `mschapv2`) and `ttls` (required).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InnerAuth"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/EapMethod"
+        },
+        "password": {
+          "description": "Needed for everything but `tls`. Good candidate for `secrets`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peap-version": {
+          "description": "Force PEAP version 0 or 1. Left out, it's negotiated.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "private-key": {
+          "description": "Private key for `tls`, if it isn't in `client-cert`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "private-key-password": {
+          "description": "Password for the private key or bundle. Good candidate for `secrets`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "system-ca-certs": {
+          "description": "Check the RADIUS server against the system's CA store.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "identity"
+      ]
+    },
+    "Filesystem": {
+      "type": "string",
+      "enum": [
+        "btrfs",
+        "xfs",
+        "ext4"
+      ]
+    },
+    "FirstBootScript": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "Relative to the config partition. Needs a shebang.",
+          "type": "string"
+        },
+        "run-after": {
+          "$ref": "#/$defs/RunAfter"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ]
+    },
+    "Host": {
+      "type": "object",
+      "properties": {
+        "match": {
+          "$ref": "#/$defs/HostMatch"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/AnyValue"
+      },
+      "required": [
+        "match"
+      ]
+    },
+    "HostMatch": {
+      "type": "object",
+      "properties": {
+        "mac": {
+          "description": "Any of this machine's MAC addresses, glob allowed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "serial": {
+          "description": "System serial, glob allowed. Read from DMI (`/sys/class/dmi/id/product_serial`),\nfalling back to the device tree's `serial-number` on boards without one. Empty and\nplaceholder DMI values like `To Be Filled By O.E.M.` count as missing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "IfSeveralMatch": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "use-first"
+          ]
+        },
+        {
+          "description": "Fail the install.",
+          "type": "string",
+          "const": "stop"
+        }
+      ]
+    },
+    "InnerAuth": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "gtc",
+            "md5"
+          ]
+        },
+        {
+          "description": "`ttls` only.",
+          "type": "string",
+          "const": "pap"
+        },
+        {
+          "description": "`ttls` only.",
+          "type": "string",
+          "const": "chap"
+        },
+        {
+          "description": "`ttls` only.",
+          "type": "string",
+          "const": "mschap"
+        },
+        {
+          "description": "`MSCHAPv2`. Inside `ttls` this is the plain (non-EAP) form.",
+          "type": "string",
+          "const": "mschapv2"
+        },
+        {
+          "description": "`ttls` only: `MSCHAPv2` wrapped in EAP.",
+          "type": "string",
+          "const": "eap-mschapv2"
+        }
+      ]
+    },
+    "Install": {
+      "type": "object",
+      "properties": {
+        "after-install": {
+          "$ref": "#/$defs/AfterInstall"
+        },
+        "image": {
+          "description": "bootc image ref to install, e.g. `ghcr.io/you/server:43`.\nOnly for `system-type = \"normal\"`. Defaults to the image on the install media.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on-failure": {
+          "$ref": "#/$defs/OnFailure"
+        },
+        "system-type": {
+          "$ref": "#/$defs/SystemType"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Network": {
+      "type": "object",
+      "properties": {
+        "config": {
+          "$ref": "#/$defs/NetworkConfig"
+        },
+        "static": {
+          "description": "Required with `config = \"static\"`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StaticNetwork"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wifi": {
+          "description": "Wifi networks to join. Used by the installer too when it needs the network (fetching\nover HTTP or pulling `install.image`). With several in range, higher `priority` wins.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Wifi"
+          }
+        },
+        "wifi-country": {
+          "description": "Wifi regulatory domain, a two-letter country code like `US` or `DE`.\nSome channels stay off until this is set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wired-8021x": {
+          "description": "802.1X login for wired ethernet.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Enterprise"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "NetworkConfig": {
+      "type": "string",
+      "enum": [
+        "dhcp",
+        "static"
+      ]
+    },
+    "NicMatch": {
+      "type": "object",
+      "properties": {
+        "mac": {
+          "description": "MAC address, glob allowed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Interface name, glob allowed (`enp*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "udev": {
+          "description": "Raw udev properties, globs allowed.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "NotifyWhenDone": {
+      "type": "object",
+      "properties": {
+        "auth-token": {
+          "description": "Sent along so the server knows the request is legit. Good candidate for `secrets`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cert-fingerprint": {
+          "description": "SHA-256 fingerprint to pin a self-signed cert.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "Gets a JSON POST with the install result and machine info.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url"
+      ]
+    },
+    "NvidiaDriver": {
+      "type": "string",
+      "enum": [
+        "if-detected",
+        "always",
+        "never"
+      ]
+    },
+    "OnFailure": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "reboot"
+          ]
+        },
+        {
+          "description": "Stay on the error screen so logs can be read.",
+          "type": "string",
+          "const": "stop"
+        }
+      ]
+    },
+    "Require": {
+      "oneOf": [
+        {
+          "description": "Every rule must match.",
+          "type": "string",
+          "const": "all"
+        },
+        {
+          "description": "At least one rule must match.",
+          "type": "string",
+          "const": "any"
+        }
+      ]
+    },
+    "Root": {
+      "type": "object",
+      "properties": {
+        "allow-login": {
+          "description": "Root is locked unless this is `true`. Needs `password-hash` or `ssh-keys`.",
+          "type": "boolean",
+          "default": false
+        },
+        "password-hash": {
+          "description": "yescrypt/sha512 hash, e.g. from `mkpasswd -m yescrypt`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh-keys": {
+          "description": "If set, SSH password login is disabled for root.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RunAfter": {
+      "type": "string",
+      "enum": [
+        "before-network",
+        "network-up",
+        "everything-started"
+      ]
+    },
+    "ServerOobe": {
+      "type": "object",
+      "properties": {
+        "show": {
+          "$ref": "#/$defs/ShowOobe"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ShowOobe": {
+      "oneOf": [
+        {
+          "description": "Fully unattended; anything not set here uses defaults.",
+          "type": "string",
+          "const": "never"
+        },
+        {
+          "description": "Only ask for settings this file didn't provide.",
+          "type": "string",
+          "const": "for-missing"
+        },
+        {
+          "description": "Always show the full OOBE, prefilled from this file.",
+          "type": "string",
+          "const": "always"
+        }
+      ]
+    },
+    "StaticNetwork": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "description": "Address with prefix, e.g. `10.0.0.5/24`.",
+          "type": "string"
+        },
+        "dns": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "gateway": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "match": {
+          "description": "Which interface to configure. Defaults to the first one with a link, or the first\nwifi interface when `[[network.wifi]]` is set and no wired one has a link.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NicMatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "address"
+      ]
+    },
+    "Storage": {
+      "type": "object",
+      "properties": {
+        "encryption": {
+          "$ref": "#/$defs/Encryption"
+        },
+        "filesystem": {
+          "$ref": "#/$defs/Filesystem"
+        },
+        "swap": {
+          "$ref": "#/$defs/Swap"
+        },
+        "swap-size": {
+          "description": "Only used with `swap = \"partition\"`, e.g. `8G`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Swap": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "partition",
+            "none"
+          ]
+        },
+        {
+          "description": "Compressed swap in RAM, nothing on disk.",
+          "type": "string",
+          "const": "zram"
+        }
+      ]
+    },
+    "System": {
+      "type": "object",
+      "properties": {
+        "hostname": {
+          "type": "string"
+        },
+        "keyboard": {
+          "type": "string",
+          "default": "us"
+        },
+        "language": {
+          "type": "string",
+          "default": "en_US.UTF-8"
+        },
+        "timezone": {
+          "description": "tzdata name, e.g. `America/Denver`.",
+          "type": "string",
+          "default": "UTC"
+        },
+        "use-dhcp-hostname": {
+          "description": "Prefer the hostname from DHCP; `hostname` is the fallback.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hostname"
+      ]
+    },
+    "SystemType": {
+      "oneOf": [
+        {
+          "description": "The default: image-based (bootc). Updates replace the whole OS image and can be rolled back.",
+          "type": "string",
+          "const": "normal"
+        },
+        {
+          "description": "Traditional, packages updated individually with dnf.",
+          "type": "string",
+          "const": "mutable"
+        }
+      ]
+    },
+    "TargetDisk": {
+      "type": "object",
+      "properties": {
+        "erase-existing-data": {
+          "description": "Must be `true`. The target disk is fully erased.",
+          "type": "boolean"
+        },
+        "match": {
+          "description": "Describe the disk instead of naming it. Use this or `path`, not both.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiskMatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "description": "Exact disk, e.g. `/dev/disk/by-id/nvme-...`. Use this or `match`, not both.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "erase-existing-data"
+      ]
+    },
+    "User": {
+      "type": "object",
+      "properties": {
+        "admin": {
+          "description": "Adds the user to `wheel`. Defaults to `true` for the first user, `false` for the rest.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "groups": {
+          "description": "Extra groups.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "password-hash": {
+          "description": "yescrypt/sha512 hash, e.g. from `mkpasswd -m yescrypt`. Plaintext isn't accepted.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shell": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ssh-keys": {
+          "description": "If set, SSH password login is disabled for this user.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "Wifi": {
+      "type": "object",
+      "properties": {
+        "enterprise": {
+          "description": "802.1X login, for `wpa2-enterprise` and `wpa3-enterprise-192`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Enterprise"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hidden": {
+          "description": "Set for networks that don't broadcast their SSID.",
+          "type": "boolean",
+          "default": false
+        },
+        "password": {
+          "description": "WPA passphrase (8-63 characters) or a raw 64-hex-digit PSK. Leave out for an open\nor enterprise network. Good candidate for `secrets`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "priority": {
+          "description": "Higher is tried first when several configured networks are in range.",
+          "type": "integer",
+          "format": "int32",
+          "default": 0
+        },
+        "security": {
+          "description": "Defaults to `wpa2-enterprise` with `[network.wifi.enterprise]`, `wpa2` with a\npassword, and `open` otherwise.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WifiSecurity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ssid": {
+          "description": "Network name, 1-32 bytes.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ssid"
+      ]
+    },
+    "WifiSecurity": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "open"
+          ]
+        },
+        {
+          "description": "WPA2-Personal. Also joins WPA2/WPA3 transition-mode networks.",
+          "type": "string",
+          "const": "wpa2"
+        },
+        {
+          "description": "WPA3-Personal (SAE) only networks. Needs the passphrase, not a raw PSK.",
+          "type": "string",
+          "const": "wpa3"
+        },
+        {
+          "description": "WPA2/WPA3-Enterprise (802.1X).",
+          "type": "string",
+          "const": "wpa2-enterprise"
+        },
+        {
+          "description": "WPA3-Enterprise 192-bit mode (Suite B). Needs `method = \"tls\"`.",
+          "type": "string",
+          "const": "wpa3-enterprise-192"
+        }
+      ]
+    }
+  }
+}

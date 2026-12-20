@@ -133,4 +133,5 @@ members = [
     "crates/repart",
     "crates/readymade-playbook",
     "crates/libreadymade",
+    "crates/readymade-auto",
 ]
